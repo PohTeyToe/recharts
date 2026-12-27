@@ -284,7 +284,8 @@ export function createPointerGestureMachine(): PointerGestureMachine {
   };
 
   const onPointerMove = (event: PointerEvent, geometry: PointerGeometry): void => {
-    if (!presses.has(event.pointerId)) {
+    const press = presses.get(event.pointerId);
+    if (press == null) {
       return;
     }
     /*
@@ -301,6 +302,10 @@ export function createPointerGestureMachine(): PointerGestureMachine {
       return;
     }
     step.matches.push(`pointer.${drag.action}`);
+    // Keep the press position until the pointer leaves the click tolerance, then use the full distance.
+    if (!press.dragged) {
+      return;
+    }
     if (drag.action === 'pan') {
       step.effects.push(...panWithDrag(geometry, drag.dimensions, { clientX: drag.lastX, clientY: drag.lastY }, event));
       drag.lastX = event.clientX;
@@ -331,7 +336,7 @@ export function createPointerGestureMachine(): PointerGestureMachine {
       step.matches.push(`pointer.${ending.action}`);
     }
     const isSelect = ending?.action === 'select';
-    if (ending != null && isSelect) {
+    if (ending != null && isSelect && press.dragged) {
       const from = geometry.plotFractions(press.pointer.clientX, press.pointer.clientY);
       const to = geometry.plotFractions(event.clientX, event.clientY);
       if (from != null && to != null) {
@@ -399,6 +404,25 @@ export function createPointerGestureMachine(): PointerGestureMachine {
   };
 }
 
+/** A release can click the bar that moved with the pointer. The browser sends that click in the same task. */
+function ignoreClickOfDrag(element: HTMLElement): void {
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  const stopWaiting = () => controller.abort();
+  setTimeout(stopWaiting, 0);
+  const onClick = (event: MouseEvent) => {
+    // Let keyboard and programmatic clicks through, for example from onMouseUp.
+    if (event.detail === 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    stopWaiting();
+  };
+  element.addEventListener('click', onClick, options);
+  window.addEventListener('pointerdown', stopWaiting, options);
+}
+
 /**
  * Mouse and pen drag on the plot or an axis band: pan the view, or select a region to zoom into.
  * {@link createPointerGestureMachine} decides what each event does. Move and up are tracked on `window` while
@@ -407,7 +431,7 @@ export function createPointerGestureMachine(): PointerGestureMachine {
 export const installPointerGesture: ZoomGestureInstaller<PointerGestureConfig> = (api, getConfig) => {
   const machine = createPointerGestureMachine();
   let tracking: AbortController | null = null;
-  let dragTracking: { drag: object; controller: AbortController } | null = null;
+  let dragTracking: { drag: object; controller: AbortController; panned: boolean } | null = null;
   const warnConflict = createZoomConflictWarner();
 
   /*
@@ -430,7 +454,13 @@ export const installPointerGesture: ZoomGestureInstaller<PointerGestureConfig> =
   const onEvent = (event: Event) => {
     const config = getConfig();
     const step = machine.step(event, config, api);
-    applyZoomGestureEffects(api, event, step.effects, { warnConflict, onSelect: config.onSelect });
+    const changed = applyZoomGestureEffects(api, event, step.effects, { warnConflict, onSelect: config.onSelect });
+    if (event.type === 'pointerup' && machine.activeDrag() == null && (changed || dragTracking?.panned)) {
+      // onSelect can uninstall this gesture before the browser dispatches the click.
+      ignoreClickOfDrag(api.element);
+    } else if (changed && dragTracking != null) {
+      dragTracking.panned = true;
+    }
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
     syncListeners();
   };
@@ -454,7 +484,7 @@ export const installPointerGesture: ZoomGestureInstaller<PointerGestureConfig> =
       window.addEventListener('blur', onEvent, { signal });
     }
     if (drag != null && dragTracking == null) {
-      dragTracking = { drag, controller: new AbortController() };
+      dragTracking = { drag, controller: new AbortController(), panned: false };
       const { signal } = dragTracking.controller;
       window.addEventListener('selectstart', onSelectStart, { signal });
       if (drag.action === 'pan') {

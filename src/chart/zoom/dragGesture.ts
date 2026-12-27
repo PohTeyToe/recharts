@@ -98,7 +98,7 @@ export function getSelectionRect(
  * `onSelect` when given. Only `dimensions` that were actually dragged along count, so a horizontal
  * selection in `xy` mode does not collapse the y axis to maximum zoom.
  *
- * Does not refresh the tooltip: each gesture decides when to do that.
+ * Does not refresh the tooltip: each gesture decides when to do that. Returns whether anything was selected.
  */
 export function commitSelection(
   api: ZoomGestureApi,
@@ -106,7 +106,7 @@ export function commitSelection(
   from: { x: number; y: number },
   to: { x: number; y: number },
   onSelect: ((selection: ZoomViewport) => void) | undefined,
-): void {
+): boolean {
   const selection: ZoomViewport = {};
   dimensions.forEach(dimension => {
     if (Math.abs(to[dimension] - from[dimension]) > MIN_SELECT_FRACTION) {
@@ -116,11 +116,12 @@ export function commitSelection(
       }
     }
   });
+  if (selection.x == null && selection.y == null) {
+    return false;
+  }
   if (onSelect != null) {
-    if (selection.x != null || selection.y != null) {
-      onSelect(selection);
-    }
-    return;
+    onSelect(selection);
+    return true;
   }
   dimensions.forEach(dimension => {
     const viewport = selection[dimension];
@@ -128,4 +129,5 @@ export function commitSelection(
       api.setAxisViewport(dimension, viewport);
     }
   });
+  return true;
 }

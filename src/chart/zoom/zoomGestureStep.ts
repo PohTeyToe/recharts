@@ -65,7 +65,7 @@ export function emptyZoomGestureStep(): ZoomGestureStep {
 }
 
 /**
- * Applies the effects of a step to the chart. Returns whether a zoom or pan changed the viewport.
+ * Applies the effects of a step to the chart. Returns whether a zoom or pan changed the viewport, or a selection was made.
  */
 export function applyZoomGestureEffects(
   api: ZoomGestureApi,
@@ -103,7 +103,7 @@ export function applyZoomGestureEffects(
         api.setSelection(effect.rect);
         break;
       case 'commitSelection':
-        commitSelection(api, effect.dimensions, effect.from, effect.to, onSelect);
+        changed = commitSelection(api, effect.dimensions, effect.from, effect.to, onSelect) || changed;
         break;
       case 'conflict':
         warnConflict(effect.input);
