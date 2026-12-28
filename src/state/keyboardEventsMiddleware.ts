@@ -16,6 +16,7 @@ import {
 import { Coordinate } from '../util/types';
 import { AppDispatch, RechartsRootState } from './store';
 import {
+  selectDataForTooltipIndex,
   selectTooltipAxisDomain,
   selectTooltipAxisTicks,
   selectTooltipDisplayedData,
@@ -88,7 +89,7 @@ keyboardEventsMiddleware.startListening({
         // TODO this is lacking index for charts that do not support numeric indexes
         const resolvedIndex = combineActiveTooltipIndex(
           keyboardInteraction,
-          selectTooltipDisplayedData(currentState),
+          selectDataForTooltipIndex(currentState, keyboardInteraction.index),
           selectTooltipAxisDataKey(currentState),
           selectTooltipAxisDomain(currentState),
         );

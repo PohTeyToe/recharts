@@ -10,6 +10,8 @@ import {
   ScatterProps,
   ZAxis,
   Tooltip,
+  TooltipContentProps,
+  TooltipContentType,
   ScatterShapeProps,
 } from '../../src';
 import { assertNotNull } from '../helper/assertNotNull';
@@ -24,7 +26,12 @@ import { expectLastCalledWith } from '../helper/expectLastCalledWith';
 import { userEventSetup } from '../helper/userEventSetup';
 import { mockTouchingElement } from '../helper/mockTouchingElement';
 import { selectActiveTooltipPayload } from '../../src/state/selectors/tooltipSelectors';
-import { expectTooltipPayload, showTooltip } from '../component/Tooltip/tooltipTestHelpers';
+import {
+  expectTooltipNotVisible,
+  expectTooltipPayload,
+  getTooltip,
+  showTooltip,
+} from '../component/Tooltip/tooltipTestHelpers';
 import { scatterChartMouseHoverTooltipSelector } from '../component/Tooltip/tooltipMouseHoverSelectors';
 
 describe('<Scatter />', () => {
@@ -646,6 +653,116 @@ describe('<Scatter />', () => {
     });
 
     describe('Multiple Scatter components tooltip filtering', () => {
+      const rows = Array.from({ length: 11 }, (_, x) => ({ x, y: 100 + x }));
+
+      function mixedScatter(defaultIndex?: number, content?: TooltipContentType) {
+        return (
+          <ScatterChart width={400} height={300} data={rows}>
+            <XAxis dataKey="x" allowDuplicatedCategory={false} />
+            <YAxis dataKey="y" />
+            <Scatter isAnimationActive={false} />
+            <Scatter data={rows.slice(0, 2)} isAnimationActive={false} />
+            <Tooltip defaultIndex={defaultIndex} content={content} />
+          </ScatterChart>
+        );
+      }
+
+      it('shows the hovered chart row next to a shorter Scatter', () => {
+        const { container } = render(mixedScatter());
+        fireEvent.mouseEnter(container.querySelectorAll('.recharts-scatter-symbol')[10]);
+        expectTooltipPayload(container, '', ['x : 10', 'y : 110']);
+      });
+
+      it('shows the default chart row next to a shorter Scatter', () => {
+        const { container } = render(mixedScatter(10));
+        expectTooltipPayload(container, '', ['x : 10', 'y : 110']);
+      });
+
+      it.each([undefined, 0])('uses the new defaultIndex on the first render after changing it from %s', initial => {
+        const content = vi.fn((_props: TooltipContentProps) => null);
+        const { rerender } = render(mixedScatter(initial, content));
+        content.mockClear();
+
+        rerender(mixedScatter(10, content));
+
+        expect(content).toHaveBeenCalled();
+        for (const [{ activeIndex, payload }] of content.mock.calls) {
+          expect(activeIndex).toBe('10');
+          expect(payload.map(entry => entry.value)).toEqual([10, 110]);
+        }
+      });
+
+      it.each(['refocus', 'Enter'])('resumes at the last keyboard position after %s', action => {
+        const { container, getByRole } = render(mixedScatter(action === 'Enter' ? 0 : undefined));
+        const surface = getByRole('application');
+        fireEvent.focus(surface);
+        for (let i = 0; i < 8; i++) {
+          fireEvent.keyDown(surface, { key: 'ArrowRight' });
+        }
+        expectTooltipPayload(container, '', ['x : 8', 'y : 108']);
+
+        if (action === 'refocus') {
+          fireEvent.blur(surface);
+          fireEvent.focus(surface);
+        } else {
+          fireEvent.keyDown(surface, { key: 'Enter' });
+        }
+        fireEvent.keyDown(surface, { key: 'ArrowRight' });
+        expectTooltipPayload(container, '', ['x : 9', 'y : 109']);
+      });
+
+      function renderSyncedScatter(receiver: React.ReactElement) {
+        const { container } = render(
+          <>
+            <ScatterChart width={400} height={300} syncId="points" data={rows}>
+              <XAxis dataKey="x" />
+              <YAxis dataKey="y" />
+              <Scatter isAnimationActive={false} />
+              <Tooltip />
+            </ScatterChart>
+            {receiver}
+          </>,
+        );
+        return container.querySelectorAll('.recharts-wrapper');
+      }
+
+      it('keeps a synced point in view when the longer series is clipped by the domain', () => {
+        const clipped = rows.map(({ x, y }) => ({ x: x + 50, y: y + 200 }));
+        const [source, receiver] = renderSyncedScatter(
+          <ScatterChart width={400} height={300} syncId="points" data={clipped}>
+            <XAxis dataKey="x" type="number" domain={[0, 5]} allowDataOverflow />
+            <YAxis dataKey="y" />
+            <Scatter data={rows.slice(0, 4)} isAnimationActive={false} />
+            <Scatter isAnimationActive={false} />
+            <Tooltip />
+          </ScatterChart>,
+        );
+
+        fireEvent.mouseEnter(source.querySelectorAll('.recharts-scatter-symbol')[2]);
+        expect(getTooltip(receiver)).toBeVisible();
+        expect(getTooltip(receiver)).toHaveTextContent('y : 102');
+      });
+
+      it.each(['sync', 'defaultIndex'])('hides an out-of-range %s when neither Scatter has that row', interaction => {
+        const [source, receiver] = renderSyncedScatter(
+          <ScatterChart width={400} height={300} syncId="points">
+            <XAxis dataKey="x" />
+            <YAxis dataKey="y" />
+            <Scatter data={rows.slice(0, 4)} isAnimationActive={false} />
+            <Scatter data={rows.slice(4, 8)} isAnimationActive={false} />
+            <Tooltip defaultIndex={interaction === 'defaultIndex' ? 8 : undefined} />
+          </ScatterChart>,
+        );
+
+        if (interaction === 'sync') {
+          fireEvent.mouseEnter(source.querySelectorAll('.recharts-scatter-symbol')[2]);
+          expectTooltipPayload(receiver, '', ['x : 2', 'x : 6', 'y : 102', 'y : 106']);
+          fireEvent.mouseEnter(source.querySelectorAll('.recharts-scatter-symbol')[8]);
+          expectTooltipPayload(source, '', ['x : 8', 'y : 108']);
+        }
+        expectTooltipNotVisible(receiver);
+      });
+
       /**
        * https://github.com/recharts/recharts/pull/6537
        * https://github.com/recharts/recharts/issues/6075

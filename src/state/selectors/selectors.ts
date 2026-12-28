@@ -26,10 +26,10 @@ import {
 import { TooltipTrigger } from '../../chart/types';
 import { selectChartDataState } from './dataSelectors';
 import {
+  selectDataForTooltipIndex,
   selectPlaceTooltipIndex,
   selectTooltipAxisDomain,
   selectTooltipAxisTicks,
-  selectTooltipDisplayedData,
 } from './tooltipSelectors';
 import { AxisRange, selectTooltipAxisDataKey } from './axisSelectors';
 import { selectChartName } from './rootPropsSelectors';
@@ -96,7 +96,18 @@ export const selectActiveIndex: (
   trigger: TooltipTrigger,
   defaultIndex: TooltipIndex | undefined,
 ) => TooltipIndex | null = createSelector(
-  [selectTooltipInteractionState, selectTooltipDisplayedData, selectTooltipAxisDataKey, selectTooltipAxisDomain],
+  [
+    selectTooltipInteractionState,
+    // Tooltip props can change before the settings in the store have caught up.
+    (
+      state: RechartsRootState,
+      eventType: TooltipEventType | undefined,
+      trigger: TooltipTrigger,
+      defaultIndex: TooltipIndex | undefined,
+    ) => selectDataForTooltipIndex(state, selectTooltipInteractionState(state, eventType, trigger, defaultIndex).index),
+    selectTooltipAxisDataKey,
+    selectTooltipAxisDomain,
+  ],
   combineActiveTooltipIndex,
 );
 

@@ -1,21 +1,11 @@
 import { createSelector } from 'reselect';
 import { RechartsRootState } from '../store';
-import { ChartData } from '../chartDataSlice';
 import { GraphicalItemId } from '../graphicalItemsSlice';
 import { TooltipIndex } from '../tooltipSlice';
 import { findActiveRowIndex } from '../../util/DataUtils';
 import { selectTooltipAxisDataKey } from './axisSelectors';
-import { selectChartDataState } from './dataSelectors';
-import { selectAllUnfilteredGraphicalItems } from './graphicalItemSelectors';
+import { selectDataOfGraphicalItem } from './graphicalItemSelectors';
 import { selectActiveLabel, selectActiveTooltipIndex, selectTooltipEventType } from './tooltipSelectors';
-
-/**
- * The data that a graphical item draws: its own, or else the data of the chart.
- */
-const selectDataOfGraphicalItem = (state: RechartsRootState, id: GraphicalItemId): ChartData | undefined => {
-  const ownData = selectAllUnfilteredGraphicalItems(state).find(item => item.id === id)?.data;
-  return ownData != null && ownData.length > 0 ? ownData : selectChartDataState(state).chartData;
-};
 
 /**
  * Index of the active row in the data of one graphical item.

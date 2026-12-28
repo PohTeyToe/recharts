@@ -94,7 +94,7 @@ import { isWellBehavedNumber } from '../../util/isWellBehavedNumber';
 import { combineRealScaleType } from './combiners/combineRealScaleType';
 import { combineConfiguredScale } from './combiners/combineConfiguredScale';
 import { CustomScaleDefinition } from '../../util/scale/CustomScaleDefinition';
-import { selectAllUnfilteredGraphicalItems } from './graphicalItemSelectors';
+import { selectAllUnfilteredGraphicalItems, selectDataOfGraphicalItem } from './graphicalItemSelectors';
 
 export { selectAllUnfilteredGraphicalItems } from './graphicalItemSelectors';
 
@@ -491,8 +491,35 @@ const selectTooltipInteractionState: (state: RechartsRootState) => TooltipIntera
   combineTooltipInteractionState,
 );
 
+// Displayed data omits the chart rows when a sibling has its own data.
+// Only extend the range for an item that uses them. Keep the domain check
+// on the original row for indices already in range, including synced tooltips.
+export function selectDataForTooltipIndex(state: RechartsRootState, index: TooltipIndex | undefined): ChartData {
+  const displayedData = selectTooltipDisplayedData(state);
+  const chartData = selectChartDataArray(state);
+  if (chartData.length <= displayedData.length || selectTooltipEventType(state) !== 'item') {
+    return displayedData;
+  }
+
+  if (index == null || Number(index) < displayedData.length) {
+    return displayedData;
+  }
+
+  const configurations = selectTooltipPayloadConfigurations(state);
+  // After blur or Enter the tooltip is hidden, but the keyboard resumes on the first item.
+  const items = configurations.length > 0 ? configurations : state.tooltip.tooltipItemPayloads.slice(0, 1);
+  return items.some(({ settings }) => selectDataOfGraphicalItem(state, settings.graphicalItemId) === chartData)
+    ? chartData
+    : displayedData;
+}
+
 export const selectActiveTooltipIndex: (state: RechartsRootState) => TooltipIndex | null = createSelector(
-  [selectTooltipInteractionState, selectTooltipDisplayedData, selectTooltipAxisDataKey, selectTooltipAxisDomain],
+  [
+    selectTooltipInteractionState,
+    (state: RechartsRootState) => selectDataForTooltipIndex(state, selectTooltipInteractionState(state)?.index),
+    selectTooltipAxisDataKey,
+    selectTooltipAxisDomain,
+  ],
   combineActiveTooltipIndex,
 );
 
